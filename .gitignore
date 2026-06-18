@@ -1,0 +1,16 @@
+# Study data is confidential — never commit it
+data
+data/
+
+# Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+*.egg-info/
+
+# Envs / IDE / OS
+venv/
+.venv/
+.vscode/
+.idea/
+.DS_Store
