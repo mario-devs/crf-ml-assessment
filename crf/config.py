@@ -9,6 +9,16 @@ QUESTIONNAIRE_DIR  = DATA_DIR / "vragenlijst"
 QUESTIONNAIRE_FILE = "week{week}_vermoeidheid_week_06-06-2025.xlsx"
 N_WEEKS            = 9
 
+# Fitbit data folders (one folder per stream, files named by Nummer).
+AZ_DIR    = DATA_DIR / "activezone minutes"
+SLEEP_DIR = DATA_DIR / "sleep"
+HR_DIR    = DATA_DIR / "heart rate"
+HRV_DIR   = DATA_DIR / "hrv"
+CAL_DIR   = DATA_DIR / "calories NEW"  # files use ClientID not Nummer
+
+# Roster maps ClientID (Fitbit export code) -> Nummer (used for calories NEW).
+ROSTER_FILE = DATA_DIR / "datadownload.xlsx"
+
 # Participant info. The study has two groups: breast-cancer survivors (the
 # patients) and healthy controls. The "borstkanker" column marks which.
 PIF_FILE   = DATA_DIR / "Vragenlijst gegevens uit PIF.xlsx"
