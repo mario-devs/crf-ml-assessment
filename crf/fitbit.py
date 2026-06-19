@@ -89,3 +89,83 @@ def load_calories(nummer):
     s = pd.Series(daily, name="calories")
     s.index = pd.to_datetime(s.index)
     return s.sort_index()
+
+
+# ---- feature extraction ----
+
+def extract_features(nummer, intended_date):
+    # Compute summary features for the 7-day window ending on intended_date.
+    # Returns a dict of features, or None if fewer than 4 days have Fitbit data.
+    end   = pd.Timestamp(intended_date)
+    start = end - pd.Timedelta(days=6)
+
+    feat = {}
+
+    # Active zones: exclude days where sedentary=1440 (watch not worn).
+    az = load_active_zones(nummer)
+    if az.empty:
+        return None
+    week_az = az.loc[start:end]
+    valid   = week_az[week_az["minutesSedentary"] < 1440]
+    feat["days_with_data"] = len(valid)
+    if len(valid) < 4:
+        return None
+    feat["active_min"] = (
+        valid["minutesLightlyActive"] +
+        valid["minutesFairlyActive"]  +
+        valid["minutesVeryActive"]
+    ).mean()
+
+    # Sleep: extract sleep features and use to correct sedentary minutes.
+    sl = load_sleep(nummer)
+    if not sl.empty:
+        week_sl = sl[(sl["date"] >= start) & (sl["date"] <= end)]
+        main    = week_sl[week_sl["is_main"]]
+        naps    = week_sl[~week_sl["is_main"]]
+
+        feat["sleep_hours"]      = main["duration_min"].mean() / 60
+        feat["sleep_efficiency"] = main["efficiency"].mean()
+        feat["nap_count"]        = len(naps)
+        feat["nap_minutes"]      = naps["duration_min"].sum()
+
+        # Waking sedentary = raw sedentary minus all sleep/nap time that day.
+        sleep_per_day = week_sl.groupby(week_sl["date"].dt.date)["duration_min"].sum()
+        waking = valid["minutesSedentary"] - valid.index.map(
+            lambda d: sleep_per_day.get(d.date(), 0))
+        feat["waking_sedentary_min"] = waking.clip(lower=0).mean()
+
+    # HRV: mean RMSSD over the week (measured during sleep by the device).
+    hrv = load_hrv(nummer)
+    if not hrv.empty:
+        week_hrv = hrv[(hrv["datetime"] >= start) & (hrv["datetime"] <= end + pd.Timedelta(days=1))]
+        feat["hrv_rmssd"] = week_hrv["rmssd"].mean()
+
+    # Heart rate: mean HR and resting HR (mean during 00:00-08:00 as proxy).
+    hr = load_heart_rate(nummer)
+    if not hr.empty:
+        week_hr = hr[(hr["date"] >= start) & (hr["date"] <= end)]
+        feat["mean_hr"]    = week_hr["value"].mean()
+        night_hr           = week_hr[week_hr["datetime"].dt.hour < 8]
+        feat["resting_hr"] = night_hr["value"].mean() if len(night_hr) > 0 else None
+
+    # Calories: mean daily calorie burn over valid days.
+    cal = load_calories(nummer)
+    if not cal.empty:
+        week_cal = cal[(cal.index >= start) & (cal.index <= end)]
+        feat["daily_calories"] = week_cal.sum() / feat["days_with_data"]
+
+    return feat
+
+
+def build_feature_table(scores):
+    # Add Fitbit feature columns to the scored questionnaire table.
+    # One row per patient-week; weeks with insufficient Fitbit data get NaN.
+    rows = []
+    for _, row in scores.iterrows():
+        if pd.isna(row["nummer"]):
+            continue
+        feat = extract_features(int(row["nummer"]), row["intended_date"])
+        rows.append({"patient_id": row["patient_id"],
+                     "week":       row["week"],
+                     **(feat or {})})
+    return scores.merge(pd.DataFrame(rows), on=["patient_id", "week"], how="left")
