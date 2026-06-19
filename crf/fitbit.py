@@ -16,8 +16,14 @@ def load_active_zones(nummer):
     rows = []
     for f in _jsons(config.AZ_DIR, nummer):
         rows.extend(json.load(open(f)))
+    if not rows:
+        return pd.DataFrame()
     df = pd.DataFrame(rows)
     df["date"] = pd.to_datetime(df["date"])
+    # Older files may lack minutesVeryActive — fill with 0.
+    for col in ["minutesLightlyActive", "minutesFairlyActive", "minutesVeryActive"]:
+        if col not in df.columns:
+            df[col] = 0
     return df.drop_duplicates("date").set_index("date").sort_index()
 
 
@@ -54,13 +60,19 @@ def load_heart_rate(nummer):
 
 
 def load_hrv(nummer):
-    # 5-minute RMSSD readings recorded during sleep.
+    # RMSSD readings during sleep. Two file formats exist:
+    # - minute-level: {dateTime, minutes: [{minute, value: {rmssd, ...}}]}
+    # - daily summary: {dateTime, value: {dailyRmssd, deepRmssd}}
     rows = []
     for f in _jsons(config.HRV_DIR, nummer):
         for day in json.load(open(f)):
-            for m in day["minutes"]:
-                rows.append({"datetime": pd.to_datetime(m["minute"]),
-                             "rmssd":    m["value"]["rmssd"]})
+            if "minutes" in day:
+                for m in day["minutes"]:
+                    rows.append({"datetime": pd.to_datetime(m["minute"]),
+                                 "rmssd":    m["value"]["rmssd"]})
+            elif "value" in day:
+                rows.append({"datetime": pd.to_datetime(day["dateTime"]),
+                             "rmssd":    day["value"]["dailyRmssd"]})
     if not rows:
         return pd.DataFrame()
     return (pd.DataFrame(rows)
