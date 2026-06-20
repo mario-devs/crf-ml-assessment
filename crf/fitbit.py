@@ -66,13 +66,19 @@ def load_hrv(nummer):
     rows = []
     for f in _jsons(config.HRV_DIR, nummer):
         for day in json.load(open(f)):
+            # session_date is the date Fitbit assigns to this sleep session.
+            # Readings physically fall in early morning, so their timestamp
+            # may be on the next calendar day — filter by session_date, not datetime.
+            session_date = pd.to_datetime(day["dateTime"]).date()
             if "minutes" in day:
                 for m in day["minutes"]:
-                    rows.append({"datetime": pd.to_datetime(m["minute"]),
-                                 "rmssd":    m["value"]["rmssd"]})
+                    rows.append({"session_date": session_date,
+                                 "datetime":     pd.to_datetime(m["minute"]),
+                                 "rmssd":        m["value"]["rmssd"]})
             elif "value" in day:
-                rows.append({"datetime": pd.to_datetime(day["dateTime"]),
-                             "rmssd":    day["value"]["dailyRmssd"]})
+                rows.append({"session_date": session_date,
+                             "datetime":     pd.to_datetime(day["dateTime"]),
+                             "rmssd":        day["value"]["dailyRmssd"]})
     if not rows:
         return pd.DataFrame()
     return (pd.DataFrame(rows)
@@ -149,7 +155,7 @@ def extract_features(nummer, intended_date):
     # HRV: mean RMSSD over the week (measured during sleep by the device).
     hrv = load_hrv(nummer)
     if not hrv.empty:
-        week_hrv = hrv[(hrv["datetime"] >= start) & (hrv["datetime"] <= end + pd.Timedelta(days=1))]
+        week_hrv = hrv[(hrv["session_date"] >= start.date()) & (hrv["session_date"] <= end.date())]
         feat["hrv_rmssd"] = week_hrv["rmssd"].mean()
 
     # Heart rate: mean HR and resting HR (mean during 00:00-08:00 as proxy).
