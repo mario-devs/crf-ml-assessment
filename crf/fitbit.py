@@ -170,7 +170,7 @@ def extract_features(nummer, intended_date):
     cal = load_calories(nummer)
     if not cal.empty:
         week_cal = cal[(cal.index >= start) & (cal.index <= end)]
-        feat["daily_calories"] = week_cal.sum() / feat["days_with_data"]
+        feat["daily_calories"] = week_cal.mean()
 
     return feat
 

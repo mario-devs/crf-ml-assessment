@@ -29,7 +29,7 @@ def main():
           .describe().round(2).to_string())
 
     fitbit_cols = ["active_min", "waking_sedentary_min", "sleep_hours",
-                   "sleep_efficiency", "nap_count", "hrv_rmssd",
+                   "sleep_efficiency", "nap_count", "nap_minutes", "hrv_rmssd",
                    "resting_hr", "mean_hr", "daily_calories"]
 
     print("\n=== Fitbit features, patients only ===")
