@@ -3,6 +3,8 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from sklearn.preprocessing import StandardScaler
 from sklearn.cluster import KMeans
+from sklearn.metrics import silhouette_score
+from scipy.stats import kruskal
 
 from crf.questionnaire import load_responses, load_questions
 from crf.scoring import score_responses
@@ -94,6 +96,123 @@ def plot_trajectories(pivot, labels, k, title, path):
     print(f"Saved {path}")
 
 
+def plot_cluster_validation(pivot, path, k_range=range(2, 7)):
+    # Elbow (inertia) and silhouette plots to justify choice of k.
+    ks, inertias, silhouettes = [], [], []
+    for k in k_range:
+        km = KMeans(n_clusters=k, random_state=42, n_init=10)
+        labels = km.fit_predict(pivot.values)
+        ks.append(k)
+        inertias.append(km.inertia_)
+        silhouettes.append(silhouette_score(pivot.values, labels))
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 4))
+    fig.suptitle("Cluster validation — justification for k=3", fontsize=12)
+
+    ax1.plot(ks, inertias, marker="o", color="steelblue")
+    ax1.axvline(3, color="red", linestyle="--", label="k=3 selected")
+    ax1.set_xlabel("Number of clusters (k)")
+    ax1.set_ylabel("Inertia")
+    ax1.set_title("Elbow Method")
+    ax1.legend()
+
+    ax2.plot(ks, silhouettes, marker="o", color="steelblue")
+    ax2.axvline(3, color="red", linestyle="--", label="k=3 selected")
+    ax2.set_xlabel("Number of clusters (k)")
+    ax2.set_ylabel("Silhouette score")
+    ax2.set_title("Silhouette Score")
+    ax2.legend()
+
+    plt.tight_layout()
+    plt.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close()
+    print(f"Saved {path}")
+
+
+def plot_fitbit_by_cluster(dataset, pivot, labels, path):
+    pivot = pivot.copy()
+    pivot["cluster"] = labels
+
+    survivors = dataset[dataset["group"] == "survivor"].copy()
+    survivors = survivors[survivors["nummer"].isin(pivot.index)]
+    survivors["cluster"] = survivors["nummer"].map(pivot["cluster"])
+
+    # Order: Severe (0), Mild (1), Moderate (2)
+    cluster_names = {0: "Severe (n=8)", 1: "Mild (n=12)", 2: "Moderate (n=18)"}
+    row_order     = [0, 1, 2]
+    row_colors    = ["#c0392b", "#2980b9", "#27ae60"]
+
+    display_names = {
+        "active_min":           "Active\nmin/day",
+        "waking_sedentary_min": "Sedentary\nmin/day",
+        "sleep_hours":          "Sleep\nhours",
+        "sleep_efficiency":     "Sleep\nefficiency %",
+        "hrv_rmssd":            "HRV\nRMSSD (ms)",
+        "resting_hr":           "Resting\nHR (bpm)",
+        "mean_hr":              "Mean\nHR (bpm)",
+        "daily_calories":       "Calories\n/day",
+    }
+    cols = list(display_names.keys())
+    survivors = survivors.dropna(subset=["cluster"] + cols)
+
+    means = survivors.groupby("cluster")[cols].mean().round(1)
+    means = means.loc[row_order]
+
+    # Kruskal-Wallis p-value per feature across the 3 clusters.
+    pvals = []
+    for col in cols:
+        groups = [survivors[survivors["cluster"] == c][col].dropna().values
+                  for c in row_order]
+        if all(len(g) > 1 for g in groups):
+            _, p = kruskal(*groups)
+            pvals.append(f"p={p:.3f}" + (" *" if p < 0.05 else ""))
+        else:
+            pvals.append("n/a")
+
+    # 3 cluster rows + 1 p-value row.
+    cell_text  = [list(means.loc[c].astype(str)) for c in row_order]
+    cell_text.append(pvals)
+    row_labels = [cluster_names[c] for c in row_order] + ["Kruskal–Wallis"]
+    col_labels = list(display_names.values())
+
+    fig, ax = plt.subplots(figsize=(13, 5))
+    ax.axis("off")
+    t = ax.table(
+        cellText=cell_text,
+        rowLabels=row_labels,
+        colLabels=col_labels,
+        cellLoc="center",
+        loc="center",
+    )
+    t.auto_set_font_size(False)
+    t.set_fontsize(9)
+    t.scale(1, 2.2)
+
+    # Header row.
+    for j in range(len(col_labels)):
+        t[0, j].set_facecolor("#1a3a5c")
+        t[0, j].set_text_props(color="white", fontweight="bold")
+
+    # Cluster row labels.
+    for i, color in enumerate(row_colors):
+        t[i + 1, -1].set_facecolor(color)
+        t[i + 1, -1].set_text_props(color="white", fontweight="bold")
+
+    # p-value row: green background for significant, light grey for row label.
+    pval_row = len(row_order) + 1
+    t[pval_row, -1].set_facecolor("#e8e8e8")
+    t[pval_row, -1].set_text_props(fontweight="bold")
+    for j, pv in enumerate(pvals):
+        t[pval_row, j].set_facecolor("#d4edda" if "*" in pv else "#f8f8f8")
+        t[pval_row, j].set_text_props(fontweight="bold" if "*" in pv else "normal")
+
+    plt.title("Mean Fitbit features per fatigue trajectory cluster", pad=20, fontsize=12)
+    plt.tight_layout()
+    plt.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close()
+    print(f"Saved {path}")
+
+
 def main():
     dataset = load_dataset()
 
@@ -110,6 +229,11 @@ def main():
         plot_trajectories(pivot, labels, k,
                           title=f"Fatigue trajectories (k={k})",
                           path=f"docs/trajectories_k{k}.png")
+
+    plot_cluster_validation(pivot, "docs/cluster_validation.png")
+
+    labels3 = cluster(pivot, 3)
+    plot_fitbit_by_cluster(dataset, pivot, labels3, "docs/fitbit_by_cluster.png")
 
 
 if __name__ == "__main__":
